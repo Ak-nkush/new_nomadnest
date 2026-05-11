@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { useAuth } from '../../context/AuthContext'
 import { VERIFICATION_CONFIG } from '../../utils/dashboardMeta'
 import { safetyAPI, userAPI } from '../../services/api'
+import { emitDataChanged } from '../../utils/dataSync'
 
 // ─── Shared ───────────────────────────────────────────────────────────────────
 
@@ -653,6 +654,7 @@ export default function SafetyCenterPage({ defaultSection = 'emergency' }) {
                   try {
                     await safetyAPI.unblock(blockedId)
                     setBlockedUsers((prev) => prev.filter((u) => u._id !== blockedId))
+                    emitDataChanged({ scope: 'safety' })
                   } catch (err) {
                     setError(err.message || 'Could not unblock user')
                   }
@@ -668,6 +670,7 @@ export default function SafetyCenterPage({ defaultSection = 'emergency' }) {
                       },
                     })
                     setUser(updatedUser?.data || updatedUser)
+                    emitDataChanged({ scope: 'user' })
                   } catch (err) {
                     setError(err.message || 'Could not save emergency contact')
                   }
@@ -676,6 +679,7 @@ export default function SafetyCenterPage({ defaultSection = 'emergency' }) {
                   try {
                     const updatedUser = await userAPI.updateProfile({ tripVisibility })
                     setUser(updatedUser?.data || updatedUser)
+                    emitDataChanged({ scope: 'user' })
                   } catch (err) {
                     setError(err.message || 'Could not update trip visibility')
                     throw err

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { BADGE_CONFIG, VERIFICATION_CONFIG, PURPOSE_LABELS } from '../../utils/dashboardMeta'
 import { connectionAPI, tripAPI } from '../../services/api'
 import { useAuth } from '../../context/AuthContext'
+import { emitDataChanged, onDataChanged } from '../../utils/dataSync'
 
 function MergeTripModal({ connections, currentUser, onClose, onMerge, preselect }) {
   const [selected, setSelected] = useState(preselect ? [preselect._id] : [])
@@ -525,6 +526,11 @@ export default function RequestsSection({ onNavigate }) {
     }
 
     fetchData()
+    const unsubscribe = onDataChanged(() => {
+      fetchData()
+    })
+
+    return unsubscribe
   }, [user?._id])
 
   const handleRespond = async (connectionId, status) => {
@@ -542,6 +548,7 @@ export default function RequestsSection({ onNavigate }) {
           prev.map((req) => (req._id === connectionId ? { ...req, status } : req))
         )
       }
+      emitDataChanged({ scope: 'connections' })
       return true
     } catch (err) {
       setError(err.message || `Could not ${status} request`)
@@ -553,6 +560,7 @@ export default function RequestsSection({ onNavigate }) {
 
   const handleMerge = (result) => {
     result.members.forEach(id => setMergedIds(prev => new Set([...prev, id])))
+    emitDataChanged({ scope: 'trips' })
     if (result.groupId) {
       onNavigate?.('messages', { openConversationId: result.groupId })
     }
@@ -568,6 +576,7 @@ export default function RequestsSection({ onNavigate }) {
         return n
       })
       setConnections(prev => prev.map(connection => connection._id === id ? { ...connection, merged: false } : connection))
+      emitDataChanged({ scope: 'trips' })
     } catch (err) {
       setError(err.message || 'Could not unmerge trip')
     }

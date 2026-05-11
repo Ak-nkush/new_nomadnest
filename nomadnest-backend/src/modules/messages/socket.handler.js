@@ -163,4 +163,17 @@ const notifyGroupCreated = async (chat) => {
   })
 }
 
-module.exports = { initSocket, getIO, isUserOnline, notifyGroupCreated }
+const notifyGroupDeleted = async (chat) => {
+  if (!io || !chat) return
+
+  const roomId = chat._id.toString()
+  const participantIds = (chat.participants || []).map((participant) => participant.toString())
+
+  participantIds.forEach((participantId) => {
+    io.to(participantId).emit('group_deleted', { chatId: roomId })
+  })
+
+  io.in(roomId).socketsLeave(roomId)
+}
+
+module.exports = { initSocket, getIO, isUserOnline, notifyGroupCreated, notifyGroupDeleted }

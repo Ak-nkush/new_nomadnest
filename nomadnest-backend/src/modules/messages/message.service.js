@@ -1,7 +1,7 @@
 const Chat = require('./chat.model')
 const Message = require('./message.model')
 const { uploadToCloudinary } = require('../../config/cloudinary')
-const { isUserOnline } = require('./socket.handler')
+const { isUserOnline, getIO } = require('./socket.handler')
 const { SMS_TYPES, queueConditionalSMS } = require('../../utils/notificationService')
 
 const queueOfflineMessageSMS = (chat, senderId, senderName, messagePreview) => {
@@ -66,6 +66,18 @@ const sendMessage = async (chatId, senderId, content, type = 'text') => {
 
   const populated = await message.populate('senderId', 'name photo')
   queueOfflineMessageSMS(chat, senderId, populated.senderId?.name || 'someone', content)
+  const io = getIO()
+  io.to(chatId.toString()).emit('new_message', populated)
+
+  chat.participants.forEach((participantId) => {
+    if (participantId.toString() !== senderId.toString()) {
+      io.to(participantId.toString()).emit('message_notification', {
+        chatId: chatId.toString(),
+        message: populated,
+      })
+    }
+  })
+
   return populated
 }
 
@@ -90,6 +102,18 @@ const sendImageMessage = async (chatId, senderId, buffer) => {
 
   const populated = await message.populate('senderId', 'name photo')
   queueOfflineMessageSMS(chat, senderId, populated.senderId?.name || 'someone', 'Image')
+  const io = getIO()
+  io.to(chatId.toString()).emit('new_message', populated)
+
+  chat.participants.forEach((participantId) => {
+    if (participantId.toString() !== senderId.toString()) {
+      io.to(participantId.toString()).emit('message_notification', {
+        chatId: chatId.toString(),
+        message: populated,
+      })
+    }
+  })
+
   return populated
 }
 
@@ -112,4 +136,18 @@ const createGroupChat = async (userId, tripId, groupName, participantIds) => {
   return chat
 }
 
-module.exports = { getMyChats, getChatMessages, sendMessage, sendImageMessage, createGroupChat }
+const deleteGroupChat = async (chatId, userId) => {
+  const chat = await Chat.findOne({ _id: chatId, participants: userId })
+  if (!chat) throw Object.assign(new Error('Chat not found or unauthorized'), { statusCode: 404 })
+  if (!chat.isGroup) throw Object.assign(new Error('Only group chats can be deleted'), { statusCode: 400 })
+  if (chat.groupAdmin?.toString() !== userId.toString()) {
+    throw Object.assign(new Error('Only the group admin can disband this group'), { statusCode: 403 })
+  }
+
+  await Message.deleteMany({ chatId })
+  await Chat.deleteOne({ _id: chatId })
+
+  return chat
+}
+
+module.exports = { getMyChats, getChatMessages, sendMessage, sendImageMessage, createGroupChat, deleteGroupChat }

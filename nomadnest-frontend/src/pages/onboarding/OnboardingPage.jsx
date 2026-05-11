@@ -3,6 +3,7 @@ import { useNavigate, Link } from 'react-router-dom'
 import { useAuth } from '../../context/AuthContext'
 import { tripAPI, userAPI } from '../../services/api'
 import { normalizeAuthUser } from '../../utils/authUser'
+import { emitDataChanged } from '../../utils/dataSync'
 
 // ─── Data ─────────────────────────────────────────────────────────────────────
 
@@ -407,6 +408,7 @@ export default function OnboardingPage({ embedded, onNavigate }) {
 
       const meRes = await userAPI.getMe()
       setUser(normalizeAuthUser(meRes.data))
+      emitDataChanged({ scope: 'trips' })
 
       setSaved(true)
       setTimeout(() => {

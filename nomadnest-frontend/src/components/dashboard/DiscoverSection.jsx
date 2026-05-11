@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import MatchCard from './MatchCard'
 import { BADGE_CONFIG, VERIFICATION_CONFIG, PURPOSE_LABELS } from '../../utils/dashboardMeta'
 import { connectionAPI, tripAPI } from '../../services/api'
+import { emitDataChanged, onDataChanged } from '../../utils/dataSync'
 
 const SORT_OPTIONS = [
   { value: 'score', label: 'Compatibility Score' },
@@ -381,6 +382,11 @@ export default function DiscoverSection({ onNavigate }) {
     }
 
     fetchTrips()
+    const unsubscribe = onDataChanged(() => {
+      fetchTrips()
+    })
+
+    return unsubscribe
   }, [])
 
   useEffect(() => {
@@ -417,6 +423,7 @@ export default function DiscoverSection({ onNavigate }) {
         compatibilityScore: match.compatibilityScore,
       })
       setMatchStatuses((prev) => ({ ...prev, [match._id]: 'requested' }))
+      emitDataChanged({ scope: 'connections' })
     } catch (err) {
       setError(err.message || 'Could not send connection request')
     } finally {

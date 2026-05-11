@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { BADGE_CONFIG, VERIFICATION_CONFIG } from '../../utils/dashboardMeta'
 import { connectionAPI, reviewAPI, tripAPI, userAPI } from '../../services/api'
 import { useAuth } from '../../context/AuthContext'
+import { emitDataChanged, onDataChanged } from '../../utils/dataSync'
 import PendingReviews from './PendingReviews'
 
 // ─── Reusable small field ─────────────────────────────────────────────────────
@@ -375,7 +376,8 @@ export default function ProfileSection({ onNavigate }) {
 
   useEffect(() => {
     let mounted = true
-    ;(async () => {
+
+    const loadProfileStats = async () => {
       if (!user?._id) return
       try {
         const [trustRes, tripsRes, connectionsRes, reviewsRes] = await Promise.all([
@@ -401,8 +403,17 @@ export default function ProfileSection({ onNavigate }) {
       } catch {
         // Non-blocking; keep previous values.
       }
-    })()
-    return () => { mounted = false }
+    }
+
+    loadProfileStats()
+    const unsubscribe = onDataChanged(() => {
+      loadProfileStats()
+    })
+
+    return () => {
+      mounted = false
+      unsubscribe()
+    }
   }, [user?._id])
 
   const emergencyDone = Boolean(
@@ -601,6 +612,7 @@ export default function ProfileSection({ onNavigate }) {
             profile={profile}
             onProfileUpdated={(nextUser) => {
               if (nextUser) setUser(nextUser)
+              emitDataChanged({ scope: 'user' })
             }}
           />
         )}

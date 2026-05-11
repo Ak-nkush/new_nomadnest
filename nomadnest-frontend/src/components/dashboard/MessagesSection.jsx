@@ -2,6 +2,7 @@ import { useState, useRef, useEffect, useCallback } from 'react'
 import { connectionAPI, messageAPI, safetyAPI } from '../../services/api'
 import { useAuth } from '../../context/AuthContext'
 import { connectSocket, getSocket } from '../../utils/socket'
+import { emitDataChanged } from '../../utils/dataSync'
 
 const MAX_GROUP_MEMBERS = 4  // including yourself
 
@@ -426,6 +427,29 @@ function ReportModal({ msg, senderName, onClose, onSubmit }) {
   )
 }
 
+function DangerConfirmModal({ title, description, confirmLabel, loading, onClose, onConfirm }) {
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-forest-900/60 backdrop-blur-sm"
+      onClick={e => e.target === e.currentTarget && onClose()}>
+      <div className="w-full max-w-md bg-white rounded-3xl shadow-2xl overflow-hidden">
+        <div className="px-6 py-5 border-b border-red-100 bg-red-50">
+          <h2 className="font-display font-bold text-lg text-forest-900">{title}</h2>
+          <p className="font-body text-sm text-forest-700/70 mt-1">{description}</p>
+        </div>
+        <div className="px-6 py-4 flex items-center justify-between gap-3">
+          <button onClick={onClose} className="font-body text-sm text-forest-600/70 hover:text-forest-800 transition-colors px-4 py-2.5">
+            Cancel
+          </button>
+          <button onClick={onConfirm} disabled={loading}
+            className="flex items-center gap-2 bg-red-600 hover:bg-red-700 text-white font-body text-sm font-semibold px-5 py-2.5 rounded-xl transition-all disabled:opacity-60">
+            {loading ? 'Disbanding...' : confirmLabel}
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
 function MessageBubble({ msg, senderName, isLastFromSender, onReport, reported }) {
   const isMe = msg.senderId === 'me'
   const time = formatMessageTime(msg.time)
@@ -527,7 +551,15 @@ export default function MessagesSection({ openConversationId }) {
   const [createGroupOpen, setCreateGroupOpen] = useState(false)
   const [showGroupInfo, setShowGroupInfo] = useState(false)
   const [connections, setConnections] = useState([])
+  const [deletingGroup, setDeletingGroup] = useState(false)
+  const [confirmDeleteGroup, setConfirmDeleteGroup] = useState(false)
   const bottomRef = useRef(null)
+
+  const getChatId = useCallback((value) => {
+    if (!value) return null
+    if (typeof value === 'string') return value
+    return value._id || value.toString?.() || null
+  }, [])
 
   const normalizeConversation = useCallback((chat) => {
     const participants = chat.participants || []
@@ -557,6 +589,38 @@ export default function MessagesSection({ openConversationId }) {
     time: msg.createdAt || msg.updatedAt,
     read: Array.isArray(msg.readBy) ? msg.readBy.length > 1 : false,
   }), [user?._id])
+
+  const updateConversationPreview = useCallback((chatId, normalizedMsg) => {
+    if (!chatId || !normalizedMsg) return
+
+    setConversations((prev) => {
+      const nextConversations = prev.map((convo) => (
+        convo._id === chatId
+          ? {
+              ...convo,
+              lastMessage: normalizedMsg.text,
+              lastMessageTime: normalizedMsg.time,
+              unread: normalizedMsg.senderId === 'me' || convo._id === activeConvo?._id ? 0 : (convo.unread || 0) + 1,
+              isNew: false,
+            }
+          : convo
+      ))
+
+      return nextConversations.sort((a, b) => new Date(b.lastMessageTime || 0) - new Date(a.lastMessageTime || 0))
+    })
+
+    setActiveConvo((prev) => (
+      prev?._id === chatId
+        ? {
+            ...prev,
+            lastMessage: normalizedMsg.text,
+            lastMessageTime: normalizedMsg.time,
+            unread: 0,
+            isNew: false,
+          }
+        : prev
+    ))
+  }, [activeConvo?._id])
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
@@ -619,8 +683,16 @@ export default function MessagesSection({ openConversationId }) {
     if (!token) return
     const socket = connectSocket(token)
     const onNewMessage = (incomingMessage) => {
-      if (incomingMessage.chatId !== activeConvo?._id) return
-      setMessages((prev) => [...prev, normalizeMessage(incomingMessage)])
+      const incomingChatId = getChatId(incomingMessage.chatId)
+      const normalizedMsg = normalizeMessage(incomingMessage)
+
+      updateConversationPreview(incomingChatId, normalizedMsg)
+      emitDataChanged({ scope: 'messages' })
+
+      if (incomingChatId !== activeConvo?._id) return
+      setMessages((prev) => (
+        prev.some((msg) => msg._id === normalizedMsg._id) ? prev : [...prev, normalizedMsg]
+      ))
     }
     const onGroupCreated = (chat) => {
       const normalizedChat = normalizeConversation(chat)
@@ -635,14 +707,24 @@ export default function MessagesSection({ openConversationId }) {
       if (openConversationId && normalizedChat._id === openConversationId) {
         setActiveConvo(normalizedChat)
       }
+      emitDataChanged({ scope: 'messages' })
+    }
+    const onGroupDeleted = ({ chatId }) => {
+      setConversations((prev) => prev.filter((convo) => convo._id !== chatId))
+      setActiveConvo((prev) => prev?._id === chatId ? null : prev)
+      setMessages((prev) => (activeConvo?._id === chatId ? [] : prev))
+      setShowGroupInfo(false)
+      emitDataChanged({ scope: 'messages' })
     }
     socket.on('new_message', onNewMessage)
     socket.on('group_created', onGroupCreated)
+    socket.on('group_deleted', onGroupDeleted)
     return () => {
       socket.off('new_message', onNewMessage)
       socket.off('group_created', onGroupCreated)
+      socket.off('group_deleted', onGroupDeleted)
     }
-  }, [activeConvo?._id, normalizeConversation, normalizeMessage, openConversationId, token])
+  }, [activeConvo?._id, getChatId, normalizeConversation, normalizeMessage, openConversationId, token, updateConversationPreview])
 
   useEffect(() => {
     const socket = getSocket()
@@ -664,7 +746,12 @@ export default function MessagesSection({ openConversationId }) {
     setMessage('')
     try {
       const response = await messageAPI.sendMessage(activeConvo._id, pendingMessage)
-      setMessages((prev) => [...prev, normalizeMessage(response?.data)])
+      const normalizedMsg = normalizeMessage(response?.data)
+      setMessages((prev) => (
+        prev.some((msg) => msg._id === normalizedMsg._id) ? prev : [...prev, normalizedMsg]
+      ))
+      updateConversationPreview(activeConvo._id, normalizedMsg)
+      emitDataChanged({ scope: 'messages' })
     } catch {
       setMessage(pendingMessage)
     }
@@ -701,9 +788,28 @@ export default function MessagesSection({ openConversationId }) {
       setConversations(prev => [newGroup, ...prev])
       setActiveConvo(newGroup)
       setMessages([])
+      emitDataChanged({ scope: 'messages' })
       return newGroup
     } catch {
       return null
+    }
+  }
+
+  const handleDeleteGroup = async () => {
+    if (!activeConvo?._id || activeConvo.type !== 'group' || !activeConvo.isAdmin) return
+    setDeletingGroup(true)
+    try {
+      await messageAPI.deleteGroup(activeConvo._id)
+      setConversations((prev) => prev.filter((convo) => convo._id !== activeConvo._id))
+      setActiveConvo(null)
+      setMessages([])
+      setShowGroupInfo(false)
+      setConfirmDeleteGroup(false)
+      emitDataChanged({ scope: 'messages' })
+    } catch (err) {
+      alert(err.message || 'Could not disband the group chat')
+    } finally {
+      setDeletingGroup(false)
     }
   }
 
@@ -820,6 +926,17 @@ export default function MessagesSection({ openConversationId }) {
                   </div>
                 ))}
               </div>
+
+              {activeConvo.isAdmin && (
+                <div className="mt-4 pt-4 border-t border-sand-200 flex justify-end">
+                  <button
+                    onClick={() => setConfirmDeleteGroup(true)}
+                    className="font-body text-xs font-semibold px-4 py-2 rounded-xl border border-red-200 bg-red-50 text-red-600 hover:bg-red-100 transition-all"
+                  >
+                    Disband Group
+                  </button>
+                </div>
+              )}
             </div>
           )}
 
@@ -907,6 +1024,17 @@ export default function MessagesSection({ openConversationId }) {
       {reportMsg && (
         <ReportModal msg={reportMsg} senderName={getSenderName(reportMsg.senderId)}
           onClose={() => setReportMsg(null)} onSubmit={handleReportSubmit} />
+      )}
+
+      {confirmDeleteGroup && activeConvo?.type === 'group' && (
+        <DangerConfirmModal
+          title="Disband group chat?"
+          description={`This will permanently delete "${activeConvo.groupName}" and all its messages for every member.`}
+          confirmLabel="Disband Group"
+          loading={deletingGroup}
+          onClose={() => !deletingGroup && setConfirmDeleteGroup(false)}
+          onConfirm={handleDeleteGroup}
+        />
       )}
     </div>
   )

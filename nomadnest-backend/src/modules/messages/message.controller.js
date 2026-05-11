@@ -1,5 +1,6 @@
 const { asyncHandler } = require('../../middleware/errorMiddleware')
 const messageService = require('./message.service')
+const { notifyGroupCreated, notifyGroupDeleted } = require('./socket.handler')
 const multer = require('multer')
 
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024 } })
@@ -33,7 +34,14 @@ const sendImageMessage = asyncHandler(async (req, res) => {
 const createGroupChat = asyncHandler(async (req, res) => {
   const { tripId, groupName, participantIds } = req.body
   const chat = await messageService.createGroupChat(req.user._id, tripId, groupName, participantIds)
+  await notifyGroupCreated(chat)
   res.status(201).json({ success: true, message: 'Group chat created', data: chat })
 })
 
-module.exports = { getMyChats, getChatMessages, sendMessage, sendImageMessage, createGroupChat, upload }
+const deleteGroupChat = asyncHandler(async (req, res) => {
+  const chat = await messageService.deleteGroupChat(req.params.chatId, req.user._id)
+  await notifyGroupDeleted(chat)
+  res.status(200).json({ success: true, message: 'Group chat disbanded', data: { chatId: req.params.chatId } })
+})
+
+module.exports = { getMyChats, getChatMessages, sendMessage, sendImageMessage, createGroupChat, deleteGroupChat, upload }

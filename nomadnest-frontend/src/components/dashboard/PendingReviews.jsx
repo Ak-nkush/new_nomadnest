@@ -3,6 +3,7 @@ import { reviewAPI, userAPI } from '../../services/api'
 import { useAuth } from '../../context/AuthContext'
 import StarPicker from './StarPicker'
 import { BADGE_CONFIG, VERIFICATION_CONFIG } from '../../utils/dashboardMeta'
+import { emitDataChanged, onDataChanged } from '../../utils/dataSync'
 
 const CRITERIA = [
   { key: 'reliability', label: 'Reliability', desc: 'Punctual, dependable, kept plans' },
@@ -25,6 +26,11 @@ export default function PendingReviews({ className = '' }) {
   useEffect(() => {
     if (!user?._id) return
     fetchPending()
+    const unsubscribe = onDataChanged(() => {
+      fetchPending()
+    })
+
+    return unsubscribe
   }, [user?._id])
 
   const fetchPending = async () => {
@@ -82,6 +88,7 @@ export default function PendingReviews({ className = '' }) {
         text: text.trim(),
       })
       await fetchPending()
+      emitDataChanged({ scope: 'reviews' })
       setSelected(null)
       setRatings({})
       setText('')

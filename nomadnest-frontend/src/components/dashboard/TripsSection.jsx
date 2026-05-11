@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { BADGE_CONFIG, VERIFICATION_CONFIG, PURPOSE_LABELS } from '../../utils/dashboardMeta'
 import { connectionAPI, reviewAPI, safetyAPI, tripAPI } from '../../services/api'
 import { useAuth } from '../../context/AuthContext'
+import { emitDataChanged, onDataChanged } from '../../utils/dataSync'
 import ReviewModal from './ReviewModal'
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -1177,6 +1178,11 @@ export default function TripsSection({ onNavigate }) {
     }
 
     if (user?._id) loadData()
+    const unsubscribe = onDataChanged(() => {
+      if (user?._id) loadData()
+    })
+
+    return unsubscribe
   }, [user?._id])
 
   const counts = {
@@ -1210,6 +1216,7 @@ export default function TripsSection({ onNavigate }) {
         text,
       })
       reviewTarget?.markReviewed(companionId)
+      emitDataChanged({ scope: 'reviews' })
       return true
     } catch (err) {
       setError(err.message || 'Could not submit review')
@@ -1254,6 +1261,7 @@ export default function TripsSection({ onNavigate }) {
         ],
         status: 'upcoming',
       }, ...prev])
+      emitDataChanged({ scope: 'trips' })
       return { success: true }
     } catch (err) {
       setError(err.message || 'Could not create group trip')
@@ -1316,6 +1324,7 @@ export default function TripsSection({ onNavigate }) {
     try {
       await tripAPI.delete(tripId)
       setTrips((prev) => prev.filter((trip) => trip._id !== tripId))
+      emitDataChanged({ scope: 'trips' })
       return true
     } catch (err) {
       setError(err.message || 'Could not delete trip')

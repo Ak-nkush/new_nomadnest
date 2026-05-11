@@ -111,6 +111,7 @@ export const messageAPI = {
   sendMessage: (chatId, content) => request('POST', `/messages/chats/${chatId}/send`, { content }),
   sendImage: (chatId, formData) => request('POST', `/messages/chats/${chatId}/send-image`, formData, true),
   createGroup: (body) => request('POST', '/messages/chats/group', body),
+  deleteGroup: (chatId) => request('DELETE', `/messages/chats/${chatId}`),
 }
 
 // ─── REVIEWS ──────────────────────────────────────────────

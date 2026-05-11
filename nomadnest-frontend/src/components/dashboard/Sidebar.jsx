@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useAuth } from '../../context/AuthContext'
 import { BADGE_CONFIG } from '../../utils/dashboardMeta'
 import { connectionAPI, messageAPI } from '../../services/api'
+import { onDataChanged } from '../../utils/dataSync'
 import NomadNestLogo from '../NomadNestLogo'
 
 const NAV = [
@@ -67,7 +68,8 @@ export default function Sidebar({ active, onNavigate, collapsed, onToggle }) {
 
   useEffect(() => {
     let mounted = true
-    ;(async () => {
+
+    const loadBadges = async () => {
       try {
         const [reqRes, chatsRes] = await Promise.all([
           connectionAPI.getRequests(),
@@ -92,13 +94,21 @@ export default function Sidebar({ active, onNavigate, collapsed, onToggle }) {
         setRequestBadge(pendingIncoming)
         setMessageBadge(unread)
       } catch {
-        // Non-blocking; keep badges at 0 if API fails.
         if (!mounted) return
         setRequestBadge(0)
         setMessageBadge(0)
       }
-    })()
-    return () => { mounted = false }
+    }
+
+    loadBadges()
+    const unsubscribe = onDataChanged(() => {
+      loadBadges()
+    })
+
+    return () => {
+      mounted = false
+      unsubscribe()
+    }
   }, [user?._id])
 
   const navWithBadges = useMemo(() => {
